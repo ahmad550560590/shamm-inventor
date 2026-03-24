@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام تجهيز الطلبيات عبر الباركود</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+
+    <style>
+        :root { --primary: #1a5276; --secondary: #2980b9; --success: #27ae60; --danger: #c0392b; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #ecf0f1; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 900px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.1); }
+        h1, h2 { color: var(--primary); text-align: center; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        
+        .header-section { display: flex; gap: 15px; flex-wrap: wrap; background: #f8f9fa; padding: 15px; border-radius: 8px; margin-bottom: 25px; border: 1px solid #ddd; }
+        .header-section div { flex: 1; min-width: 200px; }
+        input[type="text"], input[type="date"] { width: 100%; padding: 10px; margin-top: 5px; border: 1px solid #ccc; border-radius: 5px; box-sizing: border-box; }
+        
+        button { cursor: pointer; padding: 12px 20px; border: none; border-radius: 6px; font-weight: bold; font-size: 15px; transition: 0.2s; color: white; margin-bottom: 10px; }
+        .btn-primary { background: var(--secondary); }
+        .btn-success { background: var(--success); }
+        .btn-danger { background: var(--danger); padding: 8px 15px; font-size: 13px; }
+        button:hover { opacity: 0.9; }
+
+        #reader { width: 100%; max-width: 500px; margin: 0 auto 20px auto; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 15px; }
+        th, td { border: 1px solid #ddd; padding: 12px; text-align: center; }
+        th { background: var(--primary); color: white; }
+        tr:nth-child(even) { background-color: #f9f9f9; }
+        
+        .labels-grid { display: flex; flex-wrap: wrap; gap: 15px; justify-content: center; margin-top: 20px; }
+        .barcode-card { border: 2px dashed #999; padding: 15px; text-align: center; background: white; width: 220px; border-radius: 8px; }
+        .barcode-card svg { max-width: 100%; height: auto; }
+        .barcode-card h4 { margin: 0 0 10px 0; font-size: 14px; color: #333; }
+
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white; padding: 0; }
+            .container { box-shadow: none; width: 100%; max-width: 100%; padding: 0; }
+            .barcode-card { page-break-inside: avoid; border: 1px solid #000; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1 class="no-print">📦 نظام إدارة المستودع وتجهيز الطلبيات</h1>
+
+    <div class="header-section">
+        <div>
+            <label>اسم صاحب الطلبية:</label>
+            <input type="text" id="clientName" placeholder="أدخل اسم العميل هنا">
+        </div>
+        <div>
+            <label>تاريخ التجهيز:</label>
+            <input type="date" id="orderDate">
+        </div>
+    </div>
+
+    <div class="no-print" style="margin-bottom: 40px;">
+        <h2>📷 1. مسح الباركود لتجهيز الصنف</h2>
+        <div id="reader"></div>
+    </div>
+
+    <div style="margin-bottom: 40px;">
+        <h2 class="no-print">🛒 2. الأصناف المجهزة (الفاتورة)</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>الرمز</th>
+                    <th>الصنف</th>
+                    <th>الكمية المجهزة</th>
+                    <th class="no-print">حذف</th>
+                </tr>
+            </thead>
+            <tbody id="cart-body">
+                </tbody>
+        </table>
+        
+        <div class="no-print" style="text-align: center; margin-top: 20px;">
+            <button class="btn-success" onclick="window.print()">🖨️ طباعة فاتورة التجهيز</button>
+            <button class="btn-primary" onclick="location.reload()" style="background: #e67e22;">🔄 بدء طلبية جديدة</button>
+        </div>
+    </div>
+
+    <div class="no-print" style="border-top: 3px solid #eee; padding-top: 30px;">
+        <h2>🏷️ 3. طباعة ملصقات الرفوف</h2>
+        <p style="text-align: center;">قم بتوليد الباركود الشريطي لجميع الأصناف لطباعتها ولصقها في المستودع.</p>
+        <div style="text-align: center;">
+            <button class="btn-primary" onclick="generateAllBarcodes()">توليد باركود جميع الأصناف للطباعة</button>
+        </div>
+        <div id="labels-container" class="labels-grid"></div>
+    </div>
+
+</div>
+
+<script>
+    // تعيين تاريخ اليوم تلقائياً
+    document.getElementById('orderDate').valueAsDate = new Date();
+
+    // قاعدة بيانات جميع الأصناف من الملفات المرفوعة
+    const inventory = [
+        // فواكه A
+        { id: "1017", name: "تفاح ٨,٥ كغ تقريبا اصفر" }, { id: "1038", name: "عنب علب احمر ٤.٥ كغ" },
+        { id: "1083", name: "رمان سوري 5 كغ" }, { id: "1086", name: "تفاح احمر كغ" },
+        { id: "1104", name: "منغا خضراء امريكي" }, { id: "1109", name: "اجاص سوري ٤.٥ كغ تقريبا" },
+        { id: "1110", name: "سفرجل سوري 3 كغ تقريبا" }, { id: "1111", name: "كيوي ٦,٥ كغ تقريبا" },
+        { id: "1112", name: "افو كادو ١٠,٥ كغ" },
+        // خضار B
+        { id: "2008", name: "خيار مطاعم" }, { id: "2009", name: "باذنجان محاشي سوري كغ5" },
+        { id: "2023", name: "كوسا ١٢.٥ كغ" }, { id: "2025", name: "خيار 5 كغ" },
+        { id: "2034", name: "فليفلة مدعبلة سورية ٤.٥ كغ" }, { id: "2046", name: "فليفلة حلوة سورية 3 كغ" },
+        { id: "2055", name: "فليفلة حدة كياس ٤٠٠ غ سورية ٥,٢ كغ" }, { id: "2062", name: "كوسا سوري كغ5" },
+        { id: "2070", name: "خيار سوري 5 كغ" }, { id: "2102", name: "خيار مطاعم ٤.٥ كغ" },
+        { id: "2103", name: "ملفوف ابيض مطاعم ١٥ كغ" }, { id: "2104", name: "ملفوف احمر ١٥ كغ" },
+        { id: "2110", name: "ملفوف سوري 9 كغ" }, { id: "2113", name: "بندورة سورية 6 كغ" },
+        { id: "2114", name: "فول اخضر سوري 5 كغ" }, { id: "2128", name: "فليفلة خضرا حدة رفيعة سورية كغ" },
+        // جذريات C
+        { id: "3019", name: "بصل كبير مطاعم ٢٥ كغ" }, { id: "3021", name: "بطاطا مالحة سورية كغ9" },
+        { id: "3023", name: "بطاطا كغ5" }, { id: "3026", name: "فجل سوري 5 كغ" },
+        { id: "3029", name: "شوندر سوري 5 كغ" }, { id: "3030", name: "لفت سوري 5 كغ" },
+        { id: "3031", name: "بصل 5 كغ" }, { id: "3032", name: "شوندر احمر سوري 5 كغ" },
+        { id: "3035", name: "بصل احمر كغ١٠" }, { id: "3036", name: "ثوم جرابات صيني" },
+        // حمضيات H
+        { id: "4011", name: "ليمون كغ ١١,٥ تقريبا" }, { id: "4025", name: "برتقال ٩,٥ كغ تقريبا" },
+        { id: "4026", name: "برتقال صغير ١٤ كغ تقريبا" }, { id: "4027", name: "مندرين ۱۳ كغ" },
+        // حشايش F
+        { id: "5002", name: "سبانخ" }, { id: "5003", name: "بقدونس" },
+        { id: "5017", name: "خس روماني ۷ كيس" }, { id: "5019", name: "سلق" },
+        { id: "5020", name: "زعتر اخضر بري ٣٠٠ باقة" }, { id: "5021", name: "نعنع" },
+        // تمور T
+        { id: "6003", name: "تمر مجهول 5 كغ" }, { id: "6006", name: "تمر تونسي كغ ۱۲١" },
+        { id: "6008", name: "تمر ١٢ كغ" }, { id: "6011", name: "تمر 5 كغ تونسي" },
+        { id: "6012", name: "تمر مجهول ۱۲۹۰۰" }, { id: "6013", name: "تمر مجهول ۱۲۷۵۰" },
+        { id: "6014", name: "تمر مجهول 1 كغ" }, { id: "6015", name: "تمر مجهول برتقالي 1 كغ" },
+        // متفرقات
+        { id: "9001", name: "صندوق سلات" }, { id: "9004", name: "كياس رول" },
+        { id: "9005", name: "كياس وسط ۲۰۰۰ کیس" }, { id: "9006", name: "كياس كبير ۱۰۰۰ كيس" },
+        { id: "9007", name: "بسكوت فريندي" }, { id: "9008", name: "كرونا كروسان رقائق" },
+        { id: "9009", name: "جهينة اليتر" }, { id: "9010", name: "جهينة ٢٣٥" }
+    ];
+
+    let cart = [];
+
+    // --- 1. إعداد كاميرا المسح الضوئي ---
+    function onScanSuccess(decodedText, decodedResult) {
+        // إيقاف المسح مؤقتاً لتجنب التكرار
+        html5QrcodeScanner.pause();
+        
+        // البحث عن الصنف في قاعدة البيانات
+        const item = inventory.find(i => i.id === decodedText.trim());
+        
+        if (item) {
+            // تشغيل صوت التنبيه
+            const beep = new Audio('https://www.soundjay.com/buttons/beep-07.wav');
+            beep.play().catch(e => console.log("الصوت محظور في المتصفح إلا بعد تفاعل المستخدم"));
+            
+            // طلب الكمية
+            let qty = prompt(`تم التعرف على الصنف: ${item.name}\n\nالرجاء إدخال الكمية المجهزة:`, "1");
+            
+            if (qty !== null && qty.trim() !== "" && !isNaN(qty)) {
+                cart.push({ id: item.id, name: item.name, qty: qty });
+                updateCartUI();
+            }
+        } else {
+            alert(`الرمز (${decodedText}) غير مسجل في النظام!`);
+        }
+        
+        // استئناف المسح بعد 2 ثانية
+        setTimeout(() => { html5QrcodeScanner.resume(); }, 2000);
+    }
+
+    // تهيئة الماسح الضوئي الاحترافي (يطلب الصلاحيات تلقائياً)
+    let html5QrcodeScanner = new Html5QrcodeScanner(
+        "reader", { fps: 10, qrbox: { width: 250, height: 100 } }, false
+    );
+    html5QrcodeScanner.render(onScanSuccess);
+
+    // --- 2. تحديث جدول الطلبية ---
+    function updateCartUI() {
+        const tbody = document.getElementById('cart-body');
+        tbody.innerHTML = "";
+        cart.forEach((item, index) => {
+            tbody.innerHTML += `
+                <tr>
+                    <td><strong>${item.id}</strong></td>
+                    <td>${item.name}</td>
+                    <td><strong style="color: green; font-size:18px;">${item.qty}</strong></td>
+                    <td class="no-print">
+                        <button class="btn-danger" onclick="removeFromCart(${index})">حذف</button>
+                    </td>
+                </tr>
+            `;
+        });
+    }
+
+    function removeFromCart(index) {
+        if(confirm("هل أنت متأكد من حذف هذا الصنف من الطلبية؟")){
+            cart.splice(index, 1);
+            updateCartUI();
+        }
+    }
+
+    // --- 3. توليد الباركود (مضبوط ليعمل 100%) ---
+    function generateAllBarcodes() {
+        const container = document.getElementById('labels-container');
+        container.innerHTML = ""; // تفريغ الحاوية
+
+        // إنشاء العناصر في HTML أولاً
+        inventory.forEach(item => {
+            const card = document.createElement('div');
+            card.className = "barcode-card";
+            card.innerHTML = `
+                <h4>${item.name}</h4>
+                <svg id="barcode-${item.id}"></svg>
+            `;
+            container.appendChild(card);
+        });
+
+        // بعد أن تم بناء العناصر في الصفحة، نقوم برسم الباركود عليها
+        setTimeout(() => {
+            inventory.forEach(item => {
+                try {
+                    JsBarcode(`#barcode-${item.id}`, item.id, {
+                        format: "CODE128",
+                        lineColor: "#000",
+                        width: 2.5,
+                        height: 60,
+                        displayValue: true, // إظهار الرقم تحت الشريط
+                        fontSize: 18,
+                        fontOptions: "bold"
+                    });
+                } catch (e) {
+                    console.error("خطأ في توليد باركود: ", item.id);
+                }
+            });
+            alert("تم توليد جميع الملصقات بنجاح! يمكنك الآن الضغط على (Ctrl+P) لطباعة الصفحة.");
+        }, 500); // تأخير بسيط لضمان اكتمال بناء الصفحة
+    }
+</script>
+
+</body>
+</html>
